@@ -100,8 +100,7 @@ card=/dev/dri/$(for d in /sys/class/drm/card[0-9]*; do [ "$(basename "$(readlink
 ev=/dev/input/$(for d in /sys/class/input/event*; do [ "$(cat "$d/device/name" 2>/dev/null)" = "Apple Inc. Touch Bar Display Touchpad" ] && basename "$d"; done || true)
 echo "$card $ev"                        # this machine: /dev/dri/card2 /dev/input/event15; look up, don't hardcode
 sudo systemctl stop tiny-dfr            # a manual stop isn't auto-restarted; the bar goes dark
-echo "ACL spec: u:$(id -un):rw"           # must show your login name and end in :rw
-sudo setfacl -m "u:$(id -un):rw" "$card" "$ev"   # temporary: gone at reboot (zsh: never write $var:rw, use $(...) or ${var})
+sudo setfacl -m u:$USER:rw "$card" "$ev"   # temporary: gone at reboot
 pkill -x mako                           # let the bar claim notifications (stopped, not removed)
 ./target/release/rust-bar
 ```
@@ -113,7 +112,7 @@ echo line prints a bare `/dev/dri/` or `/dev/input/`, the lookup failed: stop an
 ```sh
 sudo systemctl start tiny-dfr
 swaymsg exec mako
-sudo setfacl -x "u:$(id -un)" "$card" "$ev"   # optional; a reboot clears it anyway
+sudo setfacl -x u:$USER "$card" "$ev"   # optional; a reboot clears it anyway
 ```
 If the trial fails, don't go on; the later steps only add root-owned files on top of this.
 
@@ -122,7 +121,7 @@ If the trial fails, don't go on; the later steps only add root-owned files on to
 Lets your user open the bar's DRM node and touch input so the bar itself runs unprivileged.
 
 ```sh
-sed "s/@USER@/$(id -un)/g" dist/80-rust-bar.rules.in | sudo tee /etc/udev/rules.d/80-rust-bar.rules
+sed "s/@USER@/$USER/g" dist/80-rust-bar.rules.in | sudo tee /etc/udev/rules.d/80-rust-bar.rules
 sudo udevadm control --reload
 ```
 
@@ -155,7 +154,7 @@ content: `cat /etc/udev/rules.d/80-rust-bar.rules` shows your username substitut
 **Undo:**
 ```sh
 sudo rm /etc/udev/rules.d/80-rust-bar.rules && sudo udevadm control --reload
-sudo setfacl -x "u:$(id -un)" /dev/dri/card2 /dev/input/event15   # or just reboot: ACLs are per-boot
+sudo setfacl -x u:$USER /dev/dri/card2 /dev/input/event15   # or just reboot: ACLs are per-boot
 ```
 
 ## Step 3: Key helper (root)
@@ -166,7 +165,7 @@ keys (F-keys, volume, brightness, media) for the bar's buttons. It talks only to
 
 ```sh
 sudo install -m 755 -o root -g root target/release/rust-bar-keyd /usr/local/bin/rust-bar-keyd
-sed "s/@USER@/$(id -un)/" dist/rust-bar-keyd.service.in | sudo tee /etc/systemd/system/rust-bar-keyd.service
+sed "s/@USER@/$USER/" dist/rust-bar-keyd.service.in | sudo tee /etc/systemd/system/rust-bar-keyd.service
 sudo systemctl daemon-reload
 sudo systemctl enable --now rust-bar-keyd
 ```

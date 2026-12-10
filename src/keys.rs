@@ -5,8 +5,6 @@
 pub const KEY_FN: u16 = 0x1d0;
 pub const KEY_LEFTMETA: u16 = 125;
 pub const KEY_RIGHTMETA: u16 = 126;
-/// Pressed (with nothing bound to it) to stop KDE treating a Cmd hold as "open the launcher".
-pub const KEY_F24: u16 = 194;
 
 pub const KEYS: &[(&str, u16)] = &[
     ("f1", 59), ("f2", 60), ("f3", 61), ("f4", 62), ("f5", 63), ("f6", 64),
@@ -16,7 +14,6 @@ pub const KEYS: &[(&str, u16)] = &[
     ("next", 163), ("play_pause", 164), ("previous", 165),
     ("brightness_down", 224), ("brightness_up", 225),
     ("kbd_illum_down", 229), ("kbd_illum_up", 230),
-    ("f24", KEY_F24),
 ];
 
 pub fn code(name: &str) -> Option<u16> {

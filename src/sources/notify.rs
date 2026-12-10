@@ -1,9 +1,8 @@
 //! A freedesktop notification server (org.freedesktop.Notifications), so notifications
-//! show on the bar instead of as KDE popups.
+//! show on the bar instead of as popups from mako or another daemon.
 //!
-//! Plasma doesn't allow its notification service to be taken over while running, so this
-//! must claim the name before plasmashell starts (the systemd unit is ordered for that).
-//! Plasma then waits in the D-Bus queue and gets the name back if we ever exit.
+//! Only one program can own the name: this must start before the other daemon, which then
+//! waits in the D-Bus queue (mako is also D-Bus activatable, so it takes over if we exit).
 
 use super::Event;
 use std::collections::HashMap;
@@ -35,7 +34,7 @@ pub struct Notification {
 struct Server {
     tx: Sender<Event>,
     next_id: AtomicU32,
-    default_timeout: Duration,
+    default_timeout: Option<Duration>,
 }
 
 #[zbus::interface(name = "org.freedesktop.Notifications")]
@@ -53,7 +52,7 @@ impl Server {
             _ if critical => None,
             0 => None,
             t if t > 0 => Some(Duration::from_millis(t as u64)),
-            _ => Some(self.default_timeout),
+            _ => self.default_timeout,
         };
         let n = Notification {
             id,
@@ -105,11 +104,11 @@ impl Notify {
 pub fn spawn(tx: Sender<Event>) -> Notify {
     let start = || -> zbus::Result<Connection> {
         let conn = crate::bus::session()?;
-        conn.object_server().at(PATH, Server { tx: tx.clone(), next_id: AtomicU32::new(1), default_timeout: plasma_timeout() })?;
+        conn.object_server().at(PATH, Server { tx: tx.clone(), next_id: AtomicU32::new(1), default_timeout: mako_timeout() })?;
         let reply = conn.request_name_with_flags(NAME, RequestNameFlags::ReplaceExisting.into())?;
         if reply != zbus::fdo::RequestNameReply::PrimaryOwner {
-            eprintln!("rust-bar: KDE is already serving notifications; queued to take over when it lets go \
-                       (start rust-bar before plasmashell to show notifications on the bar)");
+            eprintln!("rust-bar: another notification daemon (e.g. mako) owns {NAME}; queued until it exits \
+                       (remove `exec mako` from your sway config)");
         }
         Ok(conn)
     };
@@ -122,12 +121,18 @@ pub fn spawn(tx: Sender<Event>) -> Notify {
     }
 }
 
-/// KDE's own popup time ("Hide after" in System Settings), default 5 s.
-fn plasma_timeout() -> Duration {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let rc = std::fs::read_to_string(format!("{home}/.config/plasmanotifyrc")).unwrap_or_default();
-    let ms = rc.lines().find_map(|l| l.strip_prefix("PopupTimeout=")).and_then(|v| v.trim().parse().ok()).unwrap_or(5000);
-    Duration::from_millis(ms)
+/// mako's own popup time: its global `default-timeout` (ms, 0 = never expires), else 5 s.
+fn mako_timeout() -> Option<Duration> {
+    let dir = std::env::var("XDG_CONFIG_HOME").ok().filter(|d| !d.is_empty())
+        .unwrap_or_else(|| format!("{}/.config", std::env::var("HOME").unwrap_or_default()));
+    timeout_from(&std::fs::read_to_string(format!("{dir}/mako/config")).unwrap_or_default())
+}
+
+/// Only the global section counts: criteria sections like `[urgency=critical]` start at the first `[`.
+fn timeout_from(rc: &str) -> Option<Duration> {
+    let ms: u64 = rc.lines().map(str::trim).take_while(|l| !l.starts_with('['))
+        .find_map(|l| l.strip_prefix("default-timeout=")).and_then(|v| v.trim().parse().ok()).unwrap_or(5000);
+    (ms > 0).then(|| Duration::from_millis(ms))
 }
 
 /// Strip the small HTML subset notifications may use and decode entities.
@@ -200,4 +205,17 @@ fn icon_file(name: &str) -> Option<std::path::PathBuf> {
         format!("/usr/share/pixmaps/{name}.png"),
     ];
     candidates.into_iter().map(std::path::PathBuf::from).find(|p| p.exists())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mako_default_timeout() {
+        let s = |ms| Some(Duration::from_millis(ms));
+        assert_eq!(timeout_from("width=360\ndefault-timeout=6000\n[urgency=critical]\ndefault-timeout=0\n"), s(6000));
+        assert_eq!(timeout_from("# none\n[urgency=critical]\ndefault-timeout=0\n"), s(5000));
+        assert_eq!(timeout_from("default-timeout=0\n"), None);
+    }
 }

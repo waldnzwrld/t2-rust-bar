@@ -14,13 +14,17 @@ const BTN_TOUCH: u16 = 0x14a;
 const ABS_X: u16 = 0;
 
 fn find_device(name: &str) -> io::Result<String> {
-    let devices = fs::read_to_string("/proc/bus/input/devices")?;
+    find_in(&fs::read_to_string("/proc/bus/input/devices")?, name)
+}
+
+fn find_in(devices: &str, name: &str) -> io::Result<String> {
     for block in devices.split("\n\n") {
         if !block.lines().any(|l| l.starts_with("N: Name=") && l.contains(name)) {
             continue;
         }
-        if let Some(ev) = block.lines().filter(|l| l.starts_with("H: Handlers="))
-            .flat_map(|l| l.split_whitespace()).find(|w| w.starts_with("event"))
+        // `H: Handlers=event15 mouse2`: strip the prefix first, or the first token is `Handlers=event15`.
+        if let Some(ev) = block.lines().filter_map(|l| l.strip_prefix("H: Handlers="))
+            .flat_map(str::split_whitespace).find(|w| w.starts_with("event"))
         {
             return Ok(format!("/dev/input/{ev}"));
         }
@@ -32,7 +36,7 @@ pub fn spawn(tx: Sender<Event>, bar_length: usize) -> io::Result<()> {
     let mut dev = File::open(find_device("Touch Bar Display Touchpad")?)?;
     let fd = dev.as_raw_fd();
 
-    // Grab it so KDE doesn't also treat the Touch Bar as a touchpad.
+    // Grab it so the compositor doesn't also treat the Touch Bar as a touchpad.
     let grab = (1u64 << 30) | (4 << 16) | ((b'E' as u64) << 8) | 0x90;
     if unsafe { libc::ioctl(fd, grab as _, 1 as libc::c_int) } < 0 {
         return Err(io::Error::last_os_error());
@@ -77,4 +81,16 @@ pub fn spawn(tx: Sender<Event>, bar_length: usize) -> io::Result<()> {
         }
     })?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn event_may_be_the_first_handler() {
+        let d = "N: Name=\"Apple Inc. Touch Bar Display Touchpad\"\nH: Handlers=event15 mouse2 \n\n\
+N: Name=\"Other\"\nH: Handlers=mouse0 event3 \n";
+        assert_eq!(super::find_in(d, "Touch Bar Display Touchpad").unwrap(), "/dev/input/event15");
+        assert_eq!(super::find_in(d, "Other").unwrap(), "/dev/input/event3");
+        assert!(super::find_in(d, "Nope").is_err());
+    }
 }

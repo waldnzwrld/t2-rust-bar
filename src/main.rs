@@ -1,6 +1,6 @@
-//! Touch Bar for T2 MacBooks running KDE Plasma (Wayland).
+//! Touch Bar for T2 MacBooks running sway on Linux.
 //!
-//! Event-driven: the main thread sleeps on a channel fed by the source threads (touch, KDE,
+//! Event-driven: the main thread sleeps on a channel fed by the source threads (touch, sway,
 //! media, notifications, key helper, file watcher, idle) and only wakes on a timer for an
 //! animation frame or a widget's own deadline while the bar is lit.
 
@@ -30,7 +30,7 @@ use widget::{Cmd, Cx};
 const FRAME: Duration = Duration::from_millis(16);
 
 struct Services {
-    kde: sources::kde::Kde,
+    sway: sources::sway::Sway,
     keyd: sources::keyd::Keyd,
     mpris: sources::mpris::Mpris,
     notify: sources::notify::Notify,
@@ -84,7 +84,7 @@ fn main() {
     }
 
     let (tx, rx) = mpsc::channel();
-    // Claim notifications first: the systemd unit holds Plasma back until we own the name.
+    // Claim notifications first, so the notification daemon (e.g. mako) queues behind us.
     let notify = sources::notify::spawn(tx.clone());
     sd_notify_ready();
 
@@ -95,7 +95,7 @@ fn main() {
     let mut disp = display::Display::open(cfg.bar.flip).unwrap_or_else(|e| fail("opening the Touch Bar display", e));
     sources::touch::spawn(tx.clone(), disp.length).unwrap_or_else(|e| fail("opening the Touch Bar touch input", e));
     let svc = Services {
-        kde: sources::kde::Kde::spawn(tx.clone()),
+        sway: sources::sway::Sway::spawn(tx.clone()),
         keyd: sources::keyd::Keyd::spawn(tx.clone()),
         mpris: sources::mpris::Mpris::spawn(tx.clone()),
         notify,
@@ -141,9 +141,6 @@ fn main() {
         let meta_due = meta_since.filter(|_| !meta_other && !meta_shown).map(|t| t + Duration::from_millis(cfg.bar.meta_hold_ms));
         if meta_due.is_some_and(|d| now >= d) {
             meta_shown = true;
-            // Stop KDE from opening the launcher when Cmd is released.
-            svc.keyd.key(keys::KEY_F24, true);
-            svc.keyd.key(keys::KEY_F24, false);
             last_touch = now;
         }
         let mut cx = Cx { now, lit: brightness > 0, cmds: vec![] };
@@ -222,7 +219,7 @@ fn main() {
 fn run(cmds: Vec<Cmd>, svc: &Services, last_touch: &mut Instant, replay: &mut Replay) {
     for cmd in cmds {
         match cmd {
-            Cmd::SwitchDesktop(id) => svc.kde.switch_to(&id),
+            Cmd::SwitchDesktop(id) => svc.sway.switch_to(&id),
             Cmd::Key { code, down } => svc.keyd.key(code, down),
             Cmd::Media(m) => svc.mpris.call(m),
             Cmd::NotifyInvoke { id, action } => svc.notify.invoke(id, &action),
@@ -231,13 +228,7 @@ fn run(cmds: Vec<Cmd>, svc: &Services, last_touch: &mut Instant, replay: &mut Re
                 replay.notes.retain(|(i, _)| *i != id);
             }
             Cmd::Run(c) => spawn(&c),
-            Cmd::KwinShortcut(name) => {
-                std::thread::spawn(move || {
-                    let r = bus::session().and_then(|c| c.call_method(Some("org.kde.kglobalaccel"), "/component/kwin",
-                        Some("org.kde.kglobalaccel.Component"), "invokeShortcut", &(name.as_str(),)).map(|_| ()));
-                    if let Err(e) = r { eprintln!("rust-bar: KWin shortcut {name:?}: {e}"); }
-                });
-            }
+            Cmd::Sway(c) => svc.sway.command(&c),
             Cmd::Wake => *last_touch = Instant::now(),
         }
     }
@@ -262,7 +253,7 @@ fn write_flex_size(app: &app::App) {
     }
 }
 
-/// Tell systemd (Type=notify) we're started, so Plasma's shell starts after our name request.
+/// Tell systemd (Type=notify) we're started, i.e. we've made our notification-name request.
 fn sd_notify_ready() {
     if let Ok(path) = std::env::var("NOTIFY_SOCKET") {
         let sock = std::os::unix::net::UnixDatagram::unbound();

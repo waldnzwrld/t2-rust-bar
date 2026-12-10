@@ -1,6 +1,6 @@
 # Rust Bar
 
-**A widget Touch Bar for T2 MacBooks running Linux and KDE Plasma.** Virtual desktops, media,
+**A widget Touch Bar for T2 MacBooks running Linux with sway (Arch).** Workspaces, media,
 live system graphs, battery, Fn keys, shortcuts, a scriptable "flex" zone, and notifications
 that arrive with completely over-the-top entrance effects.
 
@@ -13,23 +13,23 @@ It's a single Rust program that draws straight to the Touch Bar's display. When 
 happening it uses **no CPU at all**: no polling and no timers. It only wakes up when something
 changes, and the bar dims and turns off when you stop using the laptop.
 
-> **Status:** works well on the machine it was built for (MacBookPro16,3, Kubuntu 26.04,
-> t2linux kernel, Plasma 6 on Wayland). Other T2 models should work, but haven't been tested yet.
+> **Status:** works well on the machine it was built for (MacBookPro16,3, Arch Linux,
+> t2linux kernel, sway on Wayland). Other T2 models should work, but haven't been tested yet.
 > Reports welcome!
 
 ## Features
 
 | | |
 |---|---|
-| **Desktops** | One button per KDE virtual desktop, coloured along a spectrum. Tap to switch; a comet flies across to the new one. |
+| **Workspaces** | One button per sway workspace, coloured along a spectrum. Tap to focus; the list follows workspaces as they're created and removed. A comet flies across to the new one. |
 | **Controls** | Brightness and volume keys (any allowlisted key: see [Keys](#keys)). |
 | **Media** | Cover art, title, artist and progress from any MPRIS player; previous / play-pause / next. Tap the title to raise the player. |
 | **Flex zone** | A slot any script can write text, a progress bar or an image to. Training runs, timers, builds, simulations. See [Flex zone](#flex-zone). |
 | **Stats** | CPU, memory, network (download and upload on one graph) and temperature sparklines. |
 | **Battery** | An upright battery with the real percentage; green and a bolt while charging, orange and red when low. |
-| **Notifications** | Replaces Plasma's notification popups. Shown for Plasma's normal time with a timeout bar; tap to open, ✕ to dismiss. |
+| **Notifications** | Replaces mako (or any other daemon's) popups. Shown for mako's `default-timeout` with a timeout bar; tap to open, ✕ to dismiss. |
 | **Fn layer** | Hold Fn for F1–F12. |
-| **Cmd layer** | Hold Cmd for your own shortcut buttons: run commands or trigger KWin shortcuts. |
+| **Cmd layer** | Hold Cmd for your own shortcut buttons: run commands or sway commands. |
 
 ### Notification effects
 
@@ -47,9 +47,11 @@ Each notification enters with the next effect in the cycle:
 Several notifications close together set off a streak banner (top of this page):
 *DOUBLE PING! → TRIPLE PING! → PING STORM! → NOTIFICATION FRENZY! → INBOX APOCALYPSE!*
 
-Switching desktops:
+Switching workspaces:
 
-![Desktop switch animation](docs/desktops.gif)
+![Workspace switch animation](docs/desktops.gif)
+
+(Screenshots are from the original KDE build.)
 
 The Fn and Cmd layers:
 
@@ -60,17 +62,20 @@ The Fn and Cmd layers:
 
 - An Intel Mac with a T2 chip and a Touch Bar, running a [t2linux](https://t2linux.org) kernel
   (it needs the `appletbdrm` display driver and the Touch Bar touch input).
-- [**tiny-dfr**](https://github.com/AsahiLinux/tiny-dfr) installed. Rust Bar uses its udev rules,
-  which switch the bar into display mode; the installer then disables the tiny-dfr *service*
-  so the two don't fight over the display.
-- **KDE Plasma 6 on Wayland.** Desktops, idle detection and KWin shortcuts use Plasma/KWin.
-  Media, stats, battery, flex and notifications are standard freedesktop interfaces.
-- Rust (via [rustup](https://rustup.rs)) to build, and `acl` (for `setfacl`).
+- [**tiny-dfr**](https://github.com/AsahiLinux/tiny-dfr) (`sudo pacman -S tiny-dfr`). Rust Bar uses its
+  udev rules, which switch the bar into display mode; the installer then disables the tiny-dfr
+  *service* so the two don't fight over the display.
+- **sway ≥ 1.8** (for `ext-idle-notify-v1`). Workspaces and shortcuts use sway IPC. Media, stats,
+  battery, flex and notifications are standard freedesktop interfaces.
+- `acl` (for `setfacl`) and Rust via `rustup` (`rustup default stable`) to build.
+- **No notification daemon running** (stop mako): Rust Bar must own `org.freedesktop.Notifications`.
 
 ## Install
 
+On Arch + sway, follow the guarded step-by-step guide, [INSTALL-ARCH.md](INSTALL-ARCH.md): every step has a check and an undo. The script below does the same in one go.
+
 ```sh
-git clone https://github.com/Derrick-Derrickson/t2-rust-bar
+git clone https://github.com/waldnzwrld/t2-rust-bar
 cd t2-rust-bar
 ./dist/install.sh
 ```
@@ -83,10 +88,17 @@ The installer asks for your password (sudo) and sets up three things:
    `/run/rust-bar/keyd.sock`.
 2. **A udev rule** giving your user access to the Touch Bar display and touch input, so the bar
    itself runs as you, not root.
-3. **`rust-bar`**, the bar itself, as a systemd user service started with your Plasma session.
+3. **`rust-bar`**, the bar itself, as a systemd user service (without an `[Install]` section: sway starts it).
 
-Notifications move onto the bar from your next login. To undo everything and give the bar back
-to tiny-dfr:
+Two manual steps in `~/.config/sway/config`:
+
+1. Add this line, which starts the bar at each login:
+   ```
+   exec systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK && systemctl --user restart rust-bar.service
+   ```
+2. Remove `exec mako` (and stop the running mako: `pkill -x mako`).
+
+To undo everything and give the bar back to tiny-dfr (then add `exec mako` back to your sway config):
 
 ```sh
 ./dist/install.sh --uninstall
@@ -102,7 +114,7 @@ Cmd is held), each a list of widgets from left to right:
 
 ```toml
 [[layers.main]]
-widget = "desktops"     # desktops | keys | media | flex | stats | battery | shortcuts | spacer
+widget = "desktops"     # desktops (workspaces) | keys | media | flex | stats | battery | shortcuts | spacer
 width = 520             # optional: widgets without a width share what's left
 hue_from = 0            # red...
 hue_to = 240            # ...to blue
@@ -125,17 +137,28 @@ streaks = true
 streak_window = 8       # seconds
 ```
 
-Cmd-layer shortcuts either `run` a command or trigger a `kwin` shortcut (by the name shown in
-System Settings → Shortcuts → KWin):
+Cmd-layer shortcuts either `run` a shell command or run a `sway` command (anything `swaymsg` takes):
 
 ```toml
 [[shortcuts]]
 label = "Terminal"
-run = "konsole"
+run = "foot"
+
+[[shortcuts]]
+label = "Float"
+sway = "floating toggle"
+
+[[shortcuts]]
+label = "Fullscreen"
+sway = "fullscreen toggle"
+
+[[shortcuts]]
+label = "Screenshot"
+run = 'grim -g "$(slurp)"'
 
 [[shortcuts]]
 label = "Close window"
-kwin = "Window Close"
+sway = "kill"
 color = "#a03030"
 ```
 
@@ -190,7 +213,7 @@ rust-bar screenshot bar.png
 rust-bar record 5 bar.gif      # needs ffmpeg; or give a directory for one PNG per frame
 ```
 
-`./dist/demo.sh` plays every effect, a desktop switch and a streak.
+`./dist/demo.sh` plays every effect, a workspace switch and a streak.
 
 ## How it works
 
@@ -198,19 +221,22 @@ rust-bar record 5 bar.gif      # needs ffmpeg; or give a directory for one PNG p
   software), drawn with [tiny-skia](https://github.com/RazrFalcon/tiny-skia) and
   [fontdue](https://github.com/mooman219/fontdue). Only the widgets that changed are redrawn and
   sent.
-- **Event loop:** one thread per source (touch, KWin, MPRIS, notifications, key helper, inotify,
+- **Event loop:** one thread per source (touch, sway IPC, MPRIS, notifications, key helper, inotify,
   Wayland idle) feeding a channel. The main thread sleeps until an event arrives, a widget's next
   deadline, or an animation frame (only while something animates).
 - **Power:** D-Bus sockets are connected directly (zbus's default runtime wakes up twice a
   second), stats only sample while the bar is lit, and user idle comes from the compositor
   (`ext-idle-notify-v1`) rather than watching your keyboard.
-- **Notifications:** Rust Bar owns `org.freedesktop.Notifications`. Plasma doesn't queue for
-  that name, so the user service is ordered to start before `plasma-plasmashell`.
+- **Notifications:** Rust Bar owns `org.freedesktop.Notifications`, so only one notification daemon
+  can run at a time.
 
 ## Notes
 
-- If you stop `rust-bar` by hand, notifications go nowhere until you restart Plasma's shell
-  (`systemctl --user restart plasma-plasmashell`). Plasma doesn't take the name back by itself.
+- If you stop `rust-bar`, mako (D-Bus activated) takes notifications back.
+- **Remappers (kanata):** a remapper that grabs the internal keyboard silences it for everyone else,
+  so the key helper also reads the `kanata` virtual keyboard. The Cmd layer only triggers where Cmd
+  stays Super (a remapper that turns Cmd into Ctrl hides it). The Fn layer should be unaffected
+  (unverified).
 - The Touch Bar firmware doesn't cope with lots of tiny partial updates: they can wedge the
   display until it's reset. Rust Bar always sends whole widgets for that reason.
 - Logs: `journalctl --user -u rust-bar` and `journalctl -u rust-bar-keyd`. Run the bar with
@@ -218,6 +244,7 @@ rust-bar record 5 bar.gif      # needs ffmpeg; or give a directory for one PNG p
 
 ## Credits
 
+Ported to sway/Arch from [Derrick-Derrickson/t2-rust-bar](https://github.com/Derrick-Derrickson/t2-rust-bar).
 Built on the work of the [t2linux](https://t2linux.org) project (kernel drivers) and
 [tiny-dfr](https://github.com/AsahiLinux/tiny-dfr). Bundled font: Noto Sans (SIL Open Font
 License, see `assets/fonts/OFL.txt`).

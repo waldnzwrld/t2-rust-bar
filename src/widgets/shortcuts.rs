@@ -31,7 +31,7 @@ impl Widget for Shortcuts {
             Phase::Up => if let Some(i) = self.pressed.take() {
                 let s = &self.items[i];
                 if let Some(cmd) = &s.run { cx.cmds.push(Cmd::Run(cmd.clone())); }
-                if let Some(k) = &s.kwin { cx.cmds.push(Cmd::KwinShortcut(k.clone())); }
+                if let Some(k) = &s.sway { cx.cmds.push(Cmd::Sway(k.clone())); }
             },
         }
         before != self.pressed

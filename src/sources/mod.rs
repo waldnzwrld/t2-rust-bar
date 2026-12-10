@@ -2,10 +2,10 @@
 //! and sends `Event`s to the main loop. Nothing here polls on a timer.
 
 pub mod idle;
-pub mod kde;
 pub mod keyd;
 pub mod mpris;
 pub mod notify;
+pub mod sway;
 pub mod touch;
 pub mod watch;
 
@@ -17,7 +17,7 @@ pub use watch::FlexItem;
 pub enum Event {
     /// Raw touch on the bar: finger down/up and its x in bar pixels.
     Touch { down: bool, x: i32 },
-    /// KDE virtual desktops (id, name) and the current one.
+    /// Sway workspaces (name, label) and the focused one's name.
     Desktops { list: Vec<(String, String)>, current: String },
     /// Compositor idle notification `which` (index into the idle timeouts) fired or cleared.
     Idle { which: usize, idle: bool },

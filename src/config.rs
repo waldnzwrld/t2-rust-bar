@@ -68,27 +68,27 @@ effects = ["flames", "lasers", "lightning", "slam", "shockwave", "glitch"]
 streaks = true          # banner when several arrive close together
 streak_window = 8       # seconds
 
-# Shortcut buttons for the Cmd layer: `run` a shell command, or `kwin` = a KWin shortcut name
-# (as listed in System Settings > Shortcuts > KWin, e.g. "Overview", "Window Close").
+# Shortcut buttons for the Cmd layer: `run` a shell command, or `sway` = any sway command
+# (as for `swaymsg`, e.g. "floating toggle", "kill", "workspace back_and_forth").
 [[shortcuts]]
 label = "Terminal"
-run = "konsole"
+run = "foot"
 
 [[shortcuts]]
-label = "Files"
-run = "dolphin"
+label = "Float"
+sway = "floating toggle"
 
 [[shortcuts]]
-label = "Overview"
-kwin = "Overview"
+label = "Fullscreen"
+sway = "fullscreen toggle"
 
 [[shortcuts]]
 label = "Screenshot"
-run = "spectacle -r"
+run = "grim -g \"$(slurp)\""
 
 [[shortcuts]]
 label = "Close window"
-kwin = "Window Close"
+sway = "kill"
 color = "#a03030"
 "##;
 
@@ -124,7 +124,7 @@ impl Default for Bar {
 pub struct Shortcut {
     pub label: String,
     pub run: Option<String>,
-    pub kwin: Option<String>,
+    pub sway: Option<String>,
     pub color: Option<String>,
 }
 
@@ -166,5 +166,18 @@ impl Opts for toml::Table {
         self.get(k).and_then(|v| v.as_array())
             .map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect())
             .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_parses_with_sway_shortcuts() {
+        let c = Config::parse(DEFAULT).unwrap();
+        assert_eq!(c.shortcuts.len(), 5);
+        assert!(c.shortcuts.iter().all(|s| s.run.is_some() != s.sway.is_some()));
+        assert_eq!(c.shortcuts[3].run.as_deref(), Some("grim -g \"$(slurp)\""));
     }
 }

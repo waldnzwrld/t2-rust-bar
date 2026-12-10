@@ -1,6 +1,7 @@
 //! rust-bar-keyd: the small root helper for Rust Bar.
 //!
-//! * Reads the internal keyboard, but only ever reports Fn and Cmd (Meta) up/down, plus an
+//! * Reads the internal keyboard and the "kanata" virtual keyboard (a remapper that grabs the
+//!   physical device silences it for other readers), but only ever reports Fn and Cmd (Meta) up/down, plus an
 //!   anonymous "other" when some other key is pressed while Cmd is held. Never which key.
 //! * Owns a virtual keyboard (uinput) and presses keys for the app, limited to the
 //!   allowlist in keys.rs (F-keys, media, volume, brightness).
@@ -15,7 +16,7 @@ mod keys;
 use std::ffi::CString;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
-use std::os::fd::{AsRawFd, RawFd};
+use std::os::fd::{AsRawFd, FromRawFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 
@@ -37,11 +38,41 @@ fn uid_of(user: &str) -> io::Result<u32> {
 }
 
 fn keyboards() -> Vec<String> {
-    let devices = fs::read_to_string("/proc/bus/input/devices").unwrap_or_default();
+    select_keyboards(&fs::read_to_string("/proc/bus/input/devices").unwrap_or_default())
+}
+
+/// Open every keyboard `keyboards()` lists that isn't open yet.
+fn open_new(kbds: &mut Vec<(String, File)>) {
+    for p in keyboards() {
+        if !kbds.iter().any(|k| k.0 == p) {
+            if let Ok(f) = File::open(&p) {
+                kbds.push((p, f));
+            }
+        }
+    }
+}
+
+/// inotify on /dev/input. The remapper's virtual keyboard can appear after we start (boot order,
+/// kanata restarting after resume); until then we'd read only the physical one, which it grabs.
+fn input_watch() -> io::Result<File> {
+    let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC) };
+    if fd < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let f = unsafe { File::from_raw_fd(fd) };
+    if unsafe { libc::inotify_add_watch(fd, c"/dev/input".as_ptr(), libc::IN_CREATE) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(f)
+}
+
+fn select_keyboards(devices: &str) -> Vec<String> {
     devices.split("\n\n")
-        .filter(|b| b.contains("Internal Keyboard"))
-        .filter_map(|b| b.lines().find(|l| l.starts_with("H: Handlers=") && l.contains("kbd"))
-            .and_then(|l| l.split_whitespace().find(|w| w.starts_with("event")))
+        .filter(|b| b.lines().find_map(|l| l.strip_prefix("N: Name=\""))
+            .and_then(|n| n.trim_end().strip_suffix('"'))
+            .is_some_and(|n| n.contains("Internal Keyboard") || n == "kanata"))
+        .filter_map(|b| b.lines().find_map(|l| l.strip_prefix("H: Handlers=").filter(|h| h.contains("kbd")))
+            .and_then(|h| h.split_whitespace().find(|w| w.starts_with("event")))
             .map(|e| format!("/dev/input/{e}")))
         .collect()
 }
@@ -103,9 +134,12 @@ fn main() -> io::Result<()> {
     unsafe { libc::chown(c.as_ptr(), uid, u32::MAX) };
     fs::set_permissions(SOCKET, fs::Permissions::from_mode(0o600))?;
 
-    let mut kbds: Vec<File> = keyboards().iter().filter_map(|p| File::open(p).ok()).collect();
+    let watch = input_watch()?; // before the first scan, so nothing slips between the two
+    let mut kbds: Vec<(String, File)> = vec![];
+    open_new(&mut kbds);
     if kbds.is_empty() {
-        eprintln!("rust-bar-keyd: no internal keyboard found");
+        eprintln!("rust-bar-keyd: no keyboard found; exiting so systemd retries");
+        std::process::exit(1);
     }
     let mut client: Option<UnixStream> = None;
     let mut inbuf = Vec::new();
@@ -113,7 +147,8 @@ fn main() -> io::Result<()> {
 
     loop {
         let mut fds: Vec<libc::pollfd> = vec![libc::pollfd { fd: listener.as_raw_fd(), events: libc::POLLIN, revents: 0 }];
-        fds.extend(kbds.iter().map(|k| libc::pollfd { fd: k.as_raw_fd(), events: libc::POLLIN, revents: 0 }));
+        fds.push(libc::pollfd { fd: watch.as_raw_fd(), events: libc::POLLIN, revents: 0 });
+        fds.extend(kbds.iter().map(|k| libc::pollfd { fd: k.1.as_raw_fd(), events: libc::POLLIN, revents: 0 }));
         if let Some(c) = &client {
             fds.push(libc::pollfd { fd: c.as_raw_fd(), events: libc::POLLIN, revents: 0 });
         }
@@ -131,9 +166,14 @@ fn main() -> io::Result<()> {
             }
         }
 
+        if ready(watch.as_raw_fd()) {
+            let _ = (&watch).read(&mut [0u8; 4096]); // content irrelevant: just rescan
+            open_new(&mut kbds);
+        }
+
         // Keyboard -> app: Fn / Meta / anonymous "other".
         let mut out = String::new();
-        for k in kbds.iter_mut() {
+        for (_, k) in kbds.iter_mut() {
             if !ready(k.as_raw_fd()) {
                 continue;
             }
@@ -209,5 +249,24 @@ fn main() -> io::Result<()> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn selects_internal_and_kanata_only() {
+        let d = "N: Name=\"Apple Inc. Apple Internal Keyboard / Trackpad\"\nH: Handlers=sysrq kbd leds event10\n\n\
+N: Name=\"Apple Inc. Apple Internal Keyboard / Trackpad\"\nH: Handlers=event13 mouse1\n\n\
+N: Name=\"kanata\"\nH: Handlers=sysrq kbd event23 mouse3 rfkill\n\n\
+N: Name=\"Dynamic Function Row Virtual Input Device\"\nH: Handlers=sysrq kbd event24 rfkill\n\n\
+N: Name=\"beekeeb piantor\"\nH: Handlers=sysrq kbd leds event4\n";
+        assert_eq!(super::select_keyboards(d), ["/dev/input/event10", "/dev/input/event23"]);
+    }
+
+    #[test]
+    fn event_may_be_the_first_handler() {
+        let d = "N: Name=\"kanata\"\nH: Handlers=event30 sysrq kbd\n";
+        assert_eq!(super::select_keyboards(d), ["/dev/input/event30"]);
     }
 }

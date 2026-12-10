@@ -10,7 +10,7 @@ user=$(id -un)
 [ "$user" != root ] || { echo "Run this as your normal user, not root (it calls sudo itself)."; exit 1; }
 
 if [ "${1:-}" = "--uninstall" ]; then
-  systemctl --user disable --now rust-bar 2>/dev/null || true
+  systemctl --user stop rust-bar 2>/dev/null || true
   rm -f ~/.config/systemd/user/rust-bar.service ~/.local/bin/rust-bar
   systemctl --user daemon-reload
   sudo systemctl disable --now rust-bar-keyd 2>/dev/null || true
@@ -19,19 +19,21 @@ if [ "${1:-}" = "--uninstall" ]; then
   sudo systemctl daemon-reload
   sudo udevadm control --reload
   sudo systemctl start tiny-dfr 2>/dev/null || true
-  # Plasma doesn't wait for the notification service to come back: restart its shell.
-  systemctl --user restart plasma-plasmashell 2>/dev/null || true
   echo "Uninstalled. tiny-dfr is back; your config is still in ~/.config/rust-bar."
+  echo "Now remove the rust-bar 'exec systemctl --user ... restart rust-bar.service' line from your sway config,"
+  echo "and add 'exec mako' back to it (or just start mako) to get notification popups on the screen again."
   exit 0
 fi
 
 # Preflight.
-[ -e /sys/class/drm ] && ls /sys/bus/usb/drivers/appletbdrm >/dev/null 2>&1 \
+[ -d /sys/bus/usb/drivers/appletbdrm ] \
   || echo "warning: the appletbdrm driver isn't loaded; is this a T2 Mac on a t2linux kernel?"
 [ -f /etc/udev/rules.d/99-touchbar-tiny-dfr.rules ] || [ -f /usr/lib/udev/rules.d/99-touchbar-tiny-dfr.rules ] \
-  || echo "warning: tiny-dfr's udev rules weren't found; install tiny-dfr (it switches the bar into display mode)."
-command -v setfacl >/dev/null || { echo "setfacl is missing: install the 'acl' package."; exit 1; }
-command -v cargo >/dev/null || { echo "cargo is missing: install Rust from https://rustup.rs"; exit 1; }
+  || echo "warning: tiny-dfr's udev rules weren't found: sudo pacman -S tiny-dfr (it switches the bar into display mode)."
+command -v setfacl >/dev/null || { echo "setfacl is missing: sudo pacman -S acl"; exit 1; }
+command -v cargo >/dev/null || { echo "cargo is missing: sudo pacman -S rustup && rustup default stable"; exit 1; }
+command -v swaymsg >/dev/null && [ -n "${SWAYSOCK:-}" ] \
+  || echo "warning: not running under sway (swaymsg/\$SWAYSOCK not found); the bar's workspaces need sway."
 
 cargo build --release
 
@@ -60,11 +62,20 @@ mkdir -p ~/.local/bin ~/.config/systemd/user
 install -m 755 target/release/rust-bar ~/.local/bin/rust-bar
 install -m 644 dist/rust-bar.service ~/.config/systemd/user/rust-bar.service
 systemctl --user daemon-reload
-systemctl --user enable rust-bar
-systemctl --user restart rust-bar
+if [ -n "${SWAYSOCK:-}" ]; then
+  systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK
+  systemctl --user restart rust-bar
+fi
 
 sleep 2
 systemctl is-active rust-bar-keyd >/dev/null && systemctl --user is-active rust-bar >/dev/null \
   && echo "Done. The bar is running; edit ~/.config/rust-bar/config.toml to customise it (it reloads on save)." \
   || echo "Something didn't start: see 'journalctl --user -u rust-bar' and 'journalctl -u rust-bar-keyd'."
-echo "Notifications move to the bar from your next login."
+cat <<'EOF'
+
+Manual steps in your sway config (~/.config/sway/config):
+  1. Add this line (it starts the bar at each login):
+       exec systemctl --user import-environment WAYLAND_DISPLAY SWAYSOCK && systemctl --user restart rust-bar.service
+  2. Remove `exec mako` (or any other notification daemon): the bar owns org.freedesktop.Notifications.
+     If you stop rust-bar, mako is D-Bus activated and takes notifications back. Stop a running mako now with: pkill -x mako
+EOF

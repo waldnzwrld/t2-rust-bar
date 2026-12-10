@@ -1,5 +1,5 @@
 #!/bin/bash
-# Show off the Touch Bar effects: each notification entrance, a desktop switch, then a streak.
+# Show off the Touch Bar effects: each notification entrance, a workspace switch, then a streak.
 # Usage: bash dist/demo.sh [gap-seconds]   (default 9, longer than the 8 s streak window)
 gap=${1:-9}
 effects=(Flames Lasers Lightning Slam Shockwave Glitch)
@@ -8,14 +8,12 @@ for e in "${effects[@]}"; do
   sleep "$gap"
 done
 
-kwin() { gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager "$@" >/dev/null; }
-ids=$(gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
-      --method org.freedesktop.DBus.Properties.Get org.kde.KWin.VirtualDesktopManager desktops | grep -o "'[0-9a-f-]\{36\}'" | tr -d "'")
-cur=$(gdbus call --session --dest org.kde.KWin --object-path /VirtualDesktopManager \
-      --method org.freedesktop.DBus.Properties.Get org.kde.KWin.VirtualDesktopManager current | grep -o "[0-9a-f-]\{36\}")
-last=$(echo "$ids" | tail -1)
-for target in "$last" "$cur"; do
-  kwin --method org.freedesktop.DBus.Properties.Set org.kde.KWin.VirtualDesktopManager current "<'$target'>"
+cur=$(swaymsg -t get_workspaces | jq -r '.[] | select(.focused) | .name')
+# Hop to another workspace, or (single workspace) to a fresh one: an empty workspace vanishes when
+# you leave it, so the bar's list changes either way. Then hop back.
+other=$(swaymsg -t get_workspaces | jq -r --arg c "$cur" '[.[] | select(.name != $c) | .name][0] // "demo-hop"')
+for target in "$other" "$cur"; do
+  swaymsg workspace "$target" >/dev/null
   sleep 1.5
 done
 

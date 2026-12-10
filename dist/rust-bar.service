@@ -1,15 +1,9 @@
 [Unit]
 Description=Rust Bar (Touch Bar)
-PartOf=graphical-session.target
-# After KWin (for idle notifications), before the Plasma shell so the bar claims notifications first.
-After=plasma-kwin_wayland.service
-Before=plasma-plasmashell.service
+# No [Install]: started from the sway config (see README), so each login gets a fresh WAYLAND_DISPLAY/SWAYSOCK.
 
 [Service]
 Type=notify
 ExecStart=%h/.local/bin/rust-bar
 Restart=on-failure
 RestartSec=2
-
-[Install]
-WantedBy=plasma-workspace.target

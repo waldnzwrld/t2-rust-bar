@@ -1,4 +1,4 @@
-//! KDE virtual desktops: one coloured, numbered button each; the current one lit.
+//! Sway workspaces: one coloured button each, labelled with its name; the focused one lit.
 
 use super::{button_at, button_span};
 use crate::config::Opts;
@@ -145,7 +145,7 @@ impl Widget for Desktops {
             if self.pressed == Some(i) { c = c.mix(Rgb::WHITE, 0.35); }
             g.rrect(r.x + x, inset, w, H - 2.0 * inset, 12.0, c);
             let t = 0.92 - 0.82 * lv;
-            g.text_centered(&(i + 1).to_string(), r.x + x + w / 2.0, H / 2.0, 20.0 + 6.0 * lv, true, Rgb::grey(t), w);
+            g.text_centered(&self.list[i].1, r.x + x + w / 2.0, H / 2.0, 20.0 + 6.0 * lv, true, Rgb::grey(t), w);
         }
         if let Some((_, _, start, _)) = self.trans {
             if (now - start).as_secs_f32() >= FLY + BURST { self.trans = None; }

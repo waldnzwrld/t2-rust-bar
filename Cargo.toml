@@ -2,11 +2,11 @@
 name = "t2-rust-bar"
 version = "0.3.0"
 edition = "2021"
-description = "Rust Bar: a widget Touch Bar for T2 MacBooks running Linux and KDE Plasma"
+description = "Rust Bar: a widget Touch Bar for T2 MacBooks running Linux and sway"
 license = "MIT"
-repository = "https://github.com/Derrick-Derrickson/t2-rust-bar"
+repository = "https://github.com/waldnzwrld/t2-rust-bar"
 readme = "README.md"
-keywords = ["touchbar", "t2", "macbook", "kde", "linux"]
+keywords = ["touchbar", "t2", "macbook", "sway", "linux"]
 categories = ["hardware-support"]
 default-run = "rust-bar"
 

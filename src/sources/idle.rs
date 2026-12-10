@@ -1,7 +1,7 @@
 //! User idle detection from the compositor (Wayland ext-idle-notify-v1).
 //!
-//! KWin tells us when the user has been idle for a given time and when they come back,
-//! so we never read the keyboard or poll.
+//! The compositor (sway ≥ 1.8) tells us when the user has been idle for a given time and when
+//! they come back, so we never read the keyboard or poll.
 
 use super::Event;
 use std::sync::mpsc::Sender;

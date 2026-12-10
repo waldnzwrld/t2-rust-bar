@@ -6,7 +6,7 @@ use crate::sources::{Event, MediaInfo};
 use crate::widget::{Cmd, Cx, Phase, Rect, Touch, Widget};
 use std::time::{Duration, Instant};
 
-const BTN: f32 = 54.0;
+const BTN: f32 = 110.0;
 const BUTTONS: [(&str, &str); 3] = [("previous", "Previous"), ("play_pause", "PlayPause"), ("next", "Next")];
 
 pub struct Media {
@@ -72,7 +72,7 @@ impl Widget for Media {
             }
             let playing = self.info.as_ref().is_some_and(|m| m.playing);
             let name = if *icon == "play_pause" { if playing { "pause" } else { "play" } } else { icon };
-            g.icon(name, x + BTN / 2.0, H / 2.0, 26.0, Rgb::grey(if has { 0.92 } else { 0.35 }));
+            g.icon(name, x + BTN / 2.0, H / 2.0, 42.0, Rgb::grey(if has { 0.92 } else { 0.35 }));
         }
 
         let mut tx = r.x + 6.0;

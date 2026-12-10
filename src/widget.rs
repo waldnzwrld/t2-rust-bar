@@ -36,7 +36,7 @@ pub enum Cmd {
     NotifyInvoke { id: u32, action: String },
     NotifyClosed { id: u32, reason: u32 }, // 1 expired, 2 dismissed, 3 closed by the app
     Run(String),                    // shell command
-    KwinShortcut(String),           // kglobalaccel action name in the "kwin" component
+    Sway(String),                   // sway command, as for `swaymsg`
     Wake,                           // light the bar up (e.g. a notification arrived)
 }
 
